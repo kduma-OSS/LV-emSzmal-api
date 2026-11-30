@@ -76,7 +76,7 @@ class emSzmalAPI
 
         $data = json_decode((string) $response->getBody(), true);
 
-        return new Session(id: $data['SessionId']);
+        return new Session(id: (string) ($data['SessionId'] ?? ''));
     }
 
     /**
@@ -100,9 +100,9 @@ class emSzmalAPI
         $response = json_decode((string) $response->getBody(), true);
 
         return new SecondPhaseAuthenticationData(
-            AuthenticationMethod: $response['AuthenticationMethod'],
-            PreAuthenticationCode: $response['PreAuthenticationCode'],
-            AuthenticationCodeHint: $response['AuthenticationCodeHint'],
+            AuthenticationMethod: (string) ($response['AuthenticationMethod'] ?? ''),
+            PreAuthenticationCode: (string) ($response['PreAuthenticationCode'] ?? ''),
+            AuthenticationCodeHint: (string) ($response['AuthenticationCodeHint'] ?? ''),
         );
     }
 
@@ -154,10 +154,10 @@ class emSzmalAPI
 
         foreach ($data['Accounts'] as $account) {
             $accounts[] = new Account(
-                $account['AccountNumber'],
-                $account['AccountCurrency'],
-                Money::fromFloat($account['AccountAvailableFunds']),
-                Money::fromFloat($account['AccountBalance'])
+                (string) ($account['AccountNumber'] ?? ''),
+                (string) ($account['AccountCurrency'] ?? ''),
+                Money::fromFloat((float) ($account['AccountAvailableFunds'] ?? 0)),
+                Money::fromFloat((float) ($account['AccountBalance'] ?? 0))
             );
         }
 
@@ -211,16 +211,16 @@ class emSzmalAPI
 
         foreach ($data['Transactions'] as $transaction) {
             $transactions[] = new Transaction(
-                $transaction['TransactionRefNumber'],
-                new DateTimeImmutable($transaction['TransactionOperationDate']),
-                new DateTimeImmutable($transaction['TransactionBookingDate']),
-                Money::fromFloat($transaction['TransactionAmount']),
-                Money::fromFloat($transaction['TransactionBalance']),
-                $transaction['TransactionType'],
-                $transaction['TransactionDescription'],
-                $transaction['TransactionPartnerName'],
-                $transaction['TransactionPartnerAccountNo'],
-                $transaction['TransactionPaymentDetails']
+                (string) ($transaction['TransactionRefNumber'] ?? ''),
+                new DateTimeImmutable((string) $transaction['TransactionOperationDate']),
+                new DateTimeImmutable((string) $transaction['TransactionBookingDate']),
+                Money::fromFloat((float) ($transaction['TransactionAmount'] ?? 0)),
+                Money::fromFloat((float) ($transaction['TransactionBalance'] ?? 0)),
+                (string) ($transaction['TransactionType'] ?? ''),
+                (string) ($transaction['TransactionDescription'] ?? ''),
+                (string) ($transaction['TransactionPartnerName'] ?? ''),
+                (string) ($transaction['TransactionPartnerAccountNo'] ?? ''),
+                (string) ($transaction['TransactionPaymentDetails'] ?? '')
             );
         }
 
