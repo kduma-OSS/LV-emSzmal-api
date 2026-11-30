@@ -6,6 +6,7 @@ namespace KDuma\emSzmalAPI;
 
 use DateTimeImmutable;
 use Exception;
+use UnexpectedValueException;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\HandlerStack;
@@ -74,9 +75,9 @@ class emSzmalAPI
             ],
         ]);
 
-        $data = json_decode((string) $response->getBody(), true);
+        $data = $this->decodeResponse($response, 'SayHello');
 
-        return new Session(id: (string) ($data['SessionId'] ?? ''));
+        return new Session(id: $this->requireString($data, 'SessionId', 'SayHello'));
     }
 
     /**
@@ -97,7 +98,7 @@ class emSzmalAPI
             'cookies' => $session->toCookieJar()
         ]);
 
-        $response = json_decode((string) $response->getBody(), true);
+        $response = $this->decodeResponse($response, 'GetSecondPhaseAuthenticationData');
 
         return new SecondPhaseAuthenticationData(
             AuthenticationMethod: (string) ($response['AuthenticationMethod'] ?? ''),
@@ -147,21 +148,13 @@ class emSzmalAPI
                 'cookies' => $session->toCookieJar()
             ]);
 
-            return json_decode((string) $response->getBody(), true);
+            $data = $this->decodeResponse($response, 'GetAccountsList');
+            $this->mapAccounts($data); // validate before the response is cached
+
+            return $data;
         });
 
-        $accounts = [];
-
-        foreach ($data['Accounts'] as $account) {
-            $accounts[] = new Account(
-                (string) ($account['AccountNumber'] ?? ''),
-                (string) ($account['AccountCurrency'] ?? ''),
-                Money::fromFloat((float) ($account['AccountAvailableFunds'] ?? 0)),
-                Money::fromFloat((float) ($account['AccountBalance'] ?? 0))
-            );
-        }
-
-        return $accounts;
+        return $this->mapAccounts($data);
     }
 
     /**
@@ -204,18 +197,60 @@ class emSzmalAPI
                 'cookies' => $session->toCookieJar()
             ]);
 
-            return json_decode((string) $response->getBody(), true);
+            $data = $this->decodeResponse($response, 'GetAccountHistory');
+            $this->mapTransactions($data); // validate before the response is cached
+
+            return $data;
         });
 
+        return $this->mapTransactions($data);
+    }
+
+    /**
+     * @return Account[]
+     * @throws UnexpectedValueException
+     */
+    private function mapAccounts(array $data): array
+    {
+        $context = 'GetAccountsList';
+        $accounts = [];
+
+        foreach ($this->requireList($data, 'Accounts', $context) as $account) {
+            if (! is_array($account)) {
+                throw new UnexpectedValueException("Invalid emSzmal response from {$context}: entry of 'Accounts' is not an object.");
+            }
+
+            $accounts[] = new Account(
+                $this->requireString($account, 'AccountNumber', $context),
+                (string) ($account['AccountCurrency'] ?? ''),
+                Money::fromFloat($this->requireAmount($account, 'AccountAvailableFunds', $context)),
+                Money::fromFloat($this->requireAmount($account, 'AccountBalance', $context))
+            );
+        }
+
+        return $accounts;
+    }
+
+    /**
+     * @return Transaction[]
+     * @throws UnexpectedValueException
+     */
+    private function mapTransactions(array $data): array
+    {
+        $context = 'GetAccountHistory';
         $transactions = [];
 
-        foreach ($data['Transactions'] as $transaction) {
+        foreach ($this->requireList($data, 'Transactions', $context) as $transaction) {
+            if (! is_array($transaction)) {
+                throw new UnexpectedValueException("Invalid emSzmal response from {$context}: entry of 'Transactions' is not an object.");
+            }
+
             $transactions[] = new Transaction(
                 (string) ($transaction['TransactionRefNumber'] ?? ''),
-                new DateTimeImmutable((string) $transaction['TransactionOperationDate']),
-                new DateTimeImmutable((string) $transaction['TransactionBookingDate']),
-                Money::fromFloat((float) ($transaction['TransactionAmount'] ?? 0)),
-                Money::fromFloat((float) ($transaction['TransactionBalance'] ?? 0)),
+                $this->requireDate($transaction, 'TransactionOperationDate', $context),
+                $this->requireDate($transaction, 'TransactionBookingDate', $context),
+                Money::fromFloat($this->requireAmount($transaction, 'TransactionAmount', $context)),
+                Money::fromFloat($this->requireAmount($transaction, 'TransactionBalance', $context)),
                 (string) ($transaction['TransactionType'] ?? ''),
                 (string) ($transaction['TransactionDescription'] ?? ''),
                 (string) ($transaction['TransactionPartnerName'] ?? ''),
@@ -225,6 +260,82 @@ class emSzmalAPI
         }
 
         return $transactions;
+    }
+
+    /**
+     * @throws UnexpectedValueException
+     */
+    private function decodeResponse(\Psr\Http\Message\ResponseInterface $response, string $context): array
+    {
+        $data = json_decode((string) $response->getBody(), true);
+
+        if (! is_array($data)) {
+            throw new UnexpectedValueException("Invalid emSzmal response from {$context}: body is not a JSON object.");
+        }
+
+        return $data;
+    }
+
+    /**
+     * @throws UnexpectedValueException
+     */
+    private function requireList(array $data, string $key, string $context): array
+    {
+        if (! isset($data[$key]) || ! is_array($data[$key])) {
+            throw new UnexpectedValueException("Invalid emSzmal response from {$context}: missing or invalid '{$key}'.");
+        }
+
+        return $data[$key];
+    }
+
+    /**
+     * @throws UnexpectedValueException
+     */
+    private function requireString(array $data, string $key, string $context): string
+    {
+        $value = $data[$key] ?? null;
+
+        if (! is_string($value) && ! is_int($value)) {
+            throw new UnexpectedValueException("Invalid emSzmal response from {$context}: missing or invalid '{$key}'.");
+        }
+
+        $value = (string) $value;
+
+        if ($value === '') {
+            throw new UnexpectedValueException("Invalid emSzmal response from {$context}: empty '{$key}'.");
+        }
+
+        return $value;
+    }
+
+    /**
+     * Accepts int, float or numeric string.
+     *
+     * @throws UnexpectedValueException
+     */
+    private function requireAmount(array $data, string $key, string $context): float
+    {
+        $value = $data[$key] ?? null;
+
+        if (! (is_int($value) || is_float($value) || (is_string($value) && is_numeric($value))) || ! is_finite((float) $value)) {
+            throw new UnexpectedValueException("Invalid emSzmal response from {$context}: missing or non-numeric '{$key}'.");
+        }
+
+        return (float) $value;
+    }
+
+    /**
+     * @throws UnexpectedValueException
+     */
+    private function requireDate(array $data, string $key, string $context): DateTimeImmutable
+    {
+        $value = $this->requireString($data, $key, $context);
+
+        try {
+            return new DateTimeImmutable($value);
+        } catch (Exception) {
+            throw new UnexpectedValueException("Invalid emSzmal response from {$context}: invalid date in '{$key}'.");
+        }
     }
 
     /**
