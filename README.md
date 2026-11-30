@@ -49,3 +49,38 @@ In Laravel, you can resolve the client from the container after adding credentia
 ```php
 $api = app(\KDuma\emSzmalAPI\emSzmalAPI::class);
 ```
+
+
+## Custom Guzzle handler stack and middleware
+
+You can pass your own `GuzzleHttp\HandlerStack` as the last constructor argument (for example one built around a mock handler in tests):
+
+```php
+$stack = \GuzzleHttp\HandlerStack::create();
+
+$api = new \KDuma\emSzmalAPI\emSzmalAPI(
+    api_id: $api_id,
+    api_key: $api_key,
+    handler: $stack,
+);
+```
+
+Use `pushMiddleware()` to add a Guzzle middleware to the client. It is appended to the end of the stack, i.e. closest to the transport handler (below `http_errors` and `cookies`), so it sees every HTTP status as a fulfilled response — rejections are transport errors only. Exceptions such as `ClientException` are still thrown afterwards by the client.
+
+```php
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
+
+$api->pushMiddleware(function (callable $handler) use ($logger) {
+    return function (RequestInterface $request, array $options) use ($handler, $logger) {
+        return $handler($request, $options)->then(function (ResponseInterface $response) use ($request, $logger) {
+            $logger->info('emSzmal request', [
+                'uri' => (string) $request->getUri(),
+                'status' => $response->getStatusCode(),
+            ]);
+
+            return $response;
+        });
+    };
+}, 'logging');
+```

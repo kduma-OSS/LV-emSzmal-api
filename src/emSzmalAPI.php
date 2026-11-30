@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Exception;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\HandlerStack;
 use KDuma\emSzmalAPI\CacheProviders\CacheProviderInterface;
 use KDuma\emSzmalAPI\CacheProviders\NoCacheProvider;
 use KDuma\emSzmalAPI\DTO\Account;
@@ -23,22 +24,40 @@ use KDuma\emSzmalAPI\DTO\Transaction;
 class emSzmalAPI
 {
     protected readonly Client $client;
+    protected readonly HandlerStack $handler;
     private ?string $session_id = null;
 
-    protected ?callable $default_bank_credentials_resolver = null;
+    /** @var callable|null PHP does not allow `callable` as a property type. */
+    protected mixed $default_bank_credentials_resolver = null;
 
     public function __construct(
         public readonly string $api_id,
         public readonly string $api_key,
         public readonly int $timeout = 120,
         public readonly CacheProviderInterface $cache_provider = new NoCacheProvider(),
+        ?HandlerStack $handler = null,
     )
     {
+        $this->handler = $handler ?? HandlerStack::create();
+
         $this->client = new Client([
             'base_uri' => 'https://web.emszmal.pl/',
             'timeout'  => $timeout,
             'cookies' => true,
+            'handler' => $this->handler,
         ]);
+    }
+
+    /**
+     * Pushes a Guzzle middleware onto the end of the handler stack, i.e. closest to the
+     * transport handler (below http_errors and cookies). Such middleware sees every HTTP
+     * status as a fulfilled response; rejections are only transport-level errors.
+     */
+    public function pushMiddleware(callable $middleware, string $name = ''): static
+    {
+        $this->handler->push($middleware, $name);
+
+        return $this;
     }
 
     /**
@@ -55,7 +74,7 @@ class emSzmalAPI
             ],
         ]);
 
-        $data = json_decode($response->getBody(), true);
+        $data = json_decode((string) $response->getBody(), true);
 
         return new Session(id: $data['SessionId']);
     }
@@ -78,7 +97,7 @@ class emSzmalAPI
             'cookies' => $session->toCookieJar()
         ]);
 
-        $response = json_decode($response->getBody(), true);
+        $response = json_decode((string) $response->getBody(), true);
 
         return new SecondPhaseAuthenticationData(
             AuthenticationMethod: $response['AuthenticationMethod'],
@@ -128,7 +147,7 @@ class emSzmalAPI
                 'cookies' => $session->toCookieJar()
             ]);
 
-            return json_decode($response->getBody(), true);
+            return json_decode((string) $response->getBody(), true);
         });
 
         $accounts = [];
@@ -185,7 +204,7 @@ class emSzmalAPI
                 'cookies' => $session->toCookieJar()
             ]);
 
-            return json_decode($response->getBody(), true);
+            return json_decode((string) $response->getBody(), true);
         });
 
         $transactions = [];
