@@ -26,15 +26,15 @@ class ServiceProvider extends LaravelServiceProvider implements DeferrableProvid
     {
         $this->app->singleton(CacheProviderInterface::class, function (Application $app): CacheProviderInterface {
             return $app->make(LaravelCacheProvider::class, [
-                'remember_for' => config('emszmalapi.cache.remember_for'),
+                'remember_for' => is_null($remember_for = config('emszmalapi.cache.remember_for')) ? null : (int) $remember_for,
             ]);
         });
 
         $this->app->singleton(emSzmalAPI::class, function (Application $app): emSzmalAPI {
             $api = new emSzmalAPI(
-                api_id: config('emszmalapi.license.api_id'),
-                api_key: config('emszmalapi.license.api_key'),
-                timeout: config('emszmalapi.timeout', 120),
+                api_id: (string) config('emszmalapi.license.api_id'),
+                api_key: (string) config('emszmalapi.license.api_key'),
+                timeout: (int) config('emszmalapi.timeout', 120),
                 cache_provider: $app->make(CacheProviderInterface::class),
             );
             
@@ -44,11 +44,11 @@ class ServiceProvider extends LaravelServiceProvider implements DeferrableProvid
                 }
 
                 return new BankCredentials(
-                    provider: config('emszmalapi.bank_credentials.'.$identifier.'.provider') ?? '',
-                    login: config('emszmalapi.bank_credentials.'.$identifier.'.login') ?? '',
-                    password: config('emszmalapi.bank_credentials.'.$identifier.'.password') ?? '',
-                    user_context: config('emszmalapi.bank_credentials.'.$identifier.'.user_context') ?? '',
-                    token_value: config('emszmalapi.bank_credentials.'.$identifier.'.token_value') ?? ''
+                    provider: (int) (config('emszmalapi.bank_credentials.'.$identifier.'.provider') ?? 0),
+                    login: (string) (config('emszmalapi.bank_credentials.'.$identifier.'.login') ?? ''),
+                    password: (string) (config('emszmalapi.bank_credentials.'.$identifier.'.password') ?? ''),
+                    user_context: (string) (config('emszmalapi.bank_credentials.'.$identifier.'.user_context') ?? ''),
+                    token_value: (string) (config('emszmalapi.bank_credentials.'.$identifier.'.token_value') ?? '')
                 );
             });
 

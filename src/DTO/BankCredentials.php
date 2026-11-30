@@ -17,7 +17,7 @@ class BankCredentials
         public readonly string $user_context = '', 
         public readonly string $token_value = ''
     ){
-        $this->provider = (int) $provider;
+        $this->provider = $provider instanceof Bank ? $provider->value : $provider;
     }
     
     public function toArray(): array
